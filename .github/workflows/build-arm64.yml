@@ -41,15 +41,17 @@ jobs:
             fi
             rm -rf /tmp/sdk-extract && mkdir -p /tmp/sdk-extract
             tar -xf /tmp/sdk.archive -C /tmp/sdk-extract
-            find /tmp/sdk-extract -maxdepth 2 -type d -name 'iPhoneOS*.sdk' -exec mv {} "$THEOS/sdks/" \;
+            SDK_DIR=$(find /tmp/sdk-extract -maxdepth 4 -type d -name '*.sdk' | head -n 1)
+            test -n "$SDK_DIR"
+            mv "$SDK_DIR" "$THEOS/sdks/"
           fi
-          ls -d "$THEOS"/sdks/iPhoneOS*.sdk
+          ls -d "$THEOS"/sdks/*.sdk
 
       - name: Build arm64 libogg and libopus
         run: |
           set -e
           TC="$THEOS/toolchain/linux/iphone/bin"
-          SDK=$(ls -d "$THEOS"/sdks/iPhoneOS*.sdk | sort -V | tail -n 1)
+          SDK=$(ls -d "$THEOS"/sdks/*.sdk | sort -V | tail -n 1)
           echo "SDK: $SDK"
           export PATH="$TC:$PATH"
 
