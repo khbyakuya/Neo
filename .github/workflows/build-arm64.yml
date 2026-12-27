@@ -89,6 +89,7 @@ jobs:
       - name: Build Neo IPA (arm64 / iOS 12)
         run: |
           printf '#ifdef __OBJC__\n#import <Foundation/Foundation.h>\n#import <UIKit/UIKit.h>\n#endif\n' > /tmp/neo_prefix.h
+          printf '#import <Foundation/Foundation.h>\n#include <stdint.h>\nint32_t __isPlatformVersionAtLeast(uint32_t p, uint32_t maj, uint32_t min, uint32_t sub) {\n    (void)p;\n    @autoreleasepool {\n        NSOperatingSystemVersion v = { (NSInteger)maj, (NSInteger)min, (NSInteger)sub };\n        return [[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:v] ? 1 : 0;\n    }\n}\n' > Sources/NeoPlatformCompat.m
           sed -i 's|-Wno-align-mismatch|-Wno-unknown-warning-option -Wno-error -include /tmp/neo_prefix.h|g' Makefile
           make clean
           make package ARCHS=arm64 TARGET=iphone:clang:latest:12.0 FINALPACKAGE=1 PACKAGE_FORMAT=ipa
