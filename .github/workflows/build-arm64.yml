@@ -8,47 +8,63 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    env:
+      THEOS: /home/runner/theos
     steps:
       - name: Checkout Neo
         uses: actions/checkout@v4
 
-      - name: Install Theos and ldid
+      - name: Install Theos (Linux iOS toolchain)
         run: |
-          brew install ldid
-          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          sudo apt-get update
+          sudo apt-get install -y zip unzip file build-essential curl git fakeroot perl
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" </dev/null
+          ls -la "$THEOS/sdks" "$THEOS/toolchain/linux/iphone/bin"
 
       - name: Build arm64 libogg and libopus
         run: |
           set -e
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          TC="$THEOS/toolchain/linux/iphone/bin"
+          SDK=$(ls -d "$THEOS"/sdks/iPhoneOS*.sdk | sort -V | tail -n 1)
           echo "SDK: $SDK"
+          export PATH="$TC:$PATH"
+
           BUILD_DIR="$RUNNER_TEMP/neo-deps"
           mkdir -p "$BUILD_DIR"
 
-          export CC="$(xcrun -f clang)"
-          export AR="$(xcrun -f ar)"
-          export RANLIB="$(xcrun -f ranlib)"
-          export CFLAGS="-arch arm64 -miphoneos-version-min=12.0 -isysroot $SDK -O2"
-          export LDFLAGS="-arch arm64 -miphoneos-version-min=12.0 -isysroot $SDK"
+          echo 'int main(void){return 0;}' > "$BUILD_DIR/t.c"
+          LD_FLAG=""
+          for f in "" "-fuse-ld=lld" "-B$TC"; do
+            if "$TC/clang" --target=arm64-apple-ios12.0 -isysroot "$SDK" $f "$BUILD_DIR/t.c" -o "$BUILD_DIR/t" 2>/dev/null; then
+              LD_FLAG="$f"
+              break
+            fi
+          done
+          echo "Selected LD_FLAG: '$LD_FLAG'"
+
+          export CC="$TC/clang"
+          export AR="$(command -v "$TC/llvm-ar" || command -v "$TC/ar" || command -v ar)"
+          export RANLIB="$(command -v "$TC/llvm-ranlib" || command -v "$TC/ranlib" || command -v ranlib)"
+          export CFLAGS="--target=arm64-apple-ios12.0 -isysroot $SDK -O2"
+          export LDFLAGS="--target=arm64-apple-ios12.0 -isysroot $SDK $LD_FLAG"
 
           curl -fsSL https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.gz | tar -xz -C "$BUILD_DIR"
           cd "$BUILD_DIR/libogg-1.3.5"
-          ./configure --build=x86_64-apple-darwin --host=aarch64-apple-darwin --enable-static --disable-shared --prefix="$BUILD_DIR/out"
-          make -j"$(sysctl -n hw.ncpu)" && make install
+          ./configure --host=aarch64-apple-darwin --enable-static --disable-shared --prefix="$BUILD_DIR/out"
+          make -j"$(nproc)" && make install
 
           curl -fsSL https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz | tar -xz -C "$BUILD_DIR"
           cd "$BUILD_DIR/opus-1.5.2"
-          ./configure --build=x86_64-apple-darwin --host=aarch64-apple-darwin --enable-static --disable-shared --disable-asm --disable-rtcd --disable-extra-programs --disable-doc --prefix="$BUILD_DIR/out"
-          make -j"$(sysctl -n hw.ncpu)" && make install
+          ./configure --host=aarch64-apple-darwin --enable-static --disable-shared --disable-asm --disable-rtcd --disable-extra-programs --disable-doc --prefix="$BUILD_DIR/out"
+          make -j"$(nproc)" && make install
 
           cp "$BUILD_DIR/out/lib/libogg.a" "$GITHUB_WORKSPACE/lib/libogg.a"
           cp "$BUILD_DIR/out/lib/libopus.a" "$GITHUB_WORKSPACE/lib/libopus.a"
-          lipo -info "$GITHUB_WORKSPACE"/lib/*.a
+          file "$GITHUB_WORKSPACE/lib/libogg.a" "$GITHUB_WORKSPACE/lib/libopus.a"
 
       - name: Build Neo IPA (arm64 / iOS 12)
         run: |
-          export THEOS="$HOME/theos"
           make clean
           make package ARCHS=arm64 TARGET=iphone:clang:latest:12.0 FINALPACKAGE=1 PACKAGE_FORMAT=ipa
           ls -lh packages/*.ipa
