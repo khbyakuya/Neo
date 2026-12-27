@@ -16,11 +16,34 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Theos (Linux iOS toolchain)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -e
           sudo apt-get update
-          sudo apt-get install -y zip unzip file build-essential curl git fakeroot perl
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" </dev/null
-          ls -la "$THEOS/sdks" "$THEOS/toolchain/linux/iphone/bin"
+          sudo apt-get install -y zip unzip file build-essential curl git fakeroot perl xz-utils jq
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" </dev/null || true
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+
+          mkdir -p "$THEOS/sdks"
+          if ! ls -d "$THEOS"/sdks/iPhoneOS*.sdk >/dev/null 2>&1; then
+            RELEASE_JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/theos/sdks/releases/latest)
+            SDK_URL=$(echo "$RELEASE_JSON" | jq -r '
+              ([.assets[] | select(.name | test("^iPhoneOS14\\..*\\.sdk\\.tar\\.")) | .browser_download_url] | first) //
+              ([.assets[] | select(.name | test("^iPhoneOS.*\\.sdk\\.tar\\.")) | .browser_download_url] | sort | last) //
+              .tarball_url
+            ')
+            echo "Downloading SDK: $SDK_URL"
+            if [[ "$SDK_URL" == https://api.github.com/* ]]; then
+              curl -fsSL -L -H "Authorization: Bearer $GH_TOKEN" "$SDK_URL" -o /tmp/sdk.archive
+            else
+              curl -fsSL -L "$SDK_URL" -o /tmp/sdk.archive
+            fi
+            rm -rf /tmp/sdk-extract && mkdir -p /tmp/sdk-extract
+            tar -xf /tmp/sdk.archive -C /tmp/sdk-extract
+            find /tmp/sdk-extract -maxdepth 2 -type d -name 'iPhoneOS*.sdk' -exec mv {} "$THEOS/sdks/" \;
+          fi
+          ls -d "$THEOS"/sdks/iPhoneOS*.sdk
 
       - name: Build arm64 libogg and libopus
         run: |
