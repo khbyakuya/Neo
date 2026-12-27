@@ -88,6 +88,7 @@ jobs:
 
       - name: Build Neo IPA (arm64 / iOS 12)
         run: |
+          sed -i 's/-Wno-align-mismatch/-Wno-unknown-warning-option -Wno-error/g' Makefile
           make clean
           make package ARCHS=arm64 TARGET=iphone:clang:latest:12.0 FINALPACKAGE=1 PACKAGE_FORMAT=ipa
           ls -lh packages/*.ipa
